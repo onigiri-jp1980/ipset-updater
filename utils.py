@@ -54,65 +54,12 @@ def save_json(data: dict | list[dict], path: str):
         print(f"Error saving JSON to {path}: {e}")
         raise e
 
-# URL リストを正規化する
-def normalize_url_list(urls: list[dict]|dict|str,
-    url: str|dict=None,
-    ipset_name: str = False) -> list[dict]:
-    print(f"normalize_url_list(): got urls as {type(urls)}")
-    normalized_urls = []
-    # リストで渡したとき
-    if url is None:
-        for name,item in urls.items():
-            print(f"Normalizing: {name}->{item}")
-            if isinstance(item, dict): 
-                print(f"Extracting as dict {name} -> ({item})")
-                normalized_urls.append({
-                    "name": item.get("name") if not ipset_name else ipset_name,
-                    "url": item.get("url"),
-                    "parser": item.get("parser","default"),
-                    "minimumItems": item.get("minimumItems", DEFAULT_MINIMUM_ITEMS),
-                })
-            # {"name":"url"}の形式
-            elif isinstance(item, str):
-                print(f"Extracting as str {name} -> ({item})")
-                normalized_urls.append({
-                    "name": name if not ipset_name else ipset_name,
-                    "url": item,
-                    "parser": "default",
-                    "minimumItems": DEFAULT_MINIMUM_ITEMS,
-                })
-            # ("ipset_name": "url")の形式
-            elif isinstance(item, tuple):
-                print(f"Extracting as tuple ({item})")
-                extracted = {}
-                extracted["name"] = item[0]
-                extracted["url"] = item[1]
-                if len(item) > 2:
-                    extracted["parser"] = item[2]
-                if len(item) > 3:
-                    extracted["minimumItems"] = item[3] if item[3] else DEFAULT_MINIMUM_ITEMS
-                normalized_urls.extend(extracted)
-            #{"ipset_name":["url1", "url2", "url3"]}の形式
-            elif isinstance(item, list):
-                print(f"Extracting as list ({item})")
-                sub_urls = []
-                for item_ in item:
-                    print(f"Normalizing sub item: {item_} as {type(item_)}")
-                    sub_urls.extend(normalize_url_list(item_, ipset_name=name))
-                normalized_urls.extend(sub_urls)
-
-            else:
-                raise ValueError(f"Invalid item: {item}")
-    # 単品アイテムで渡したとき
-    else:
-        if isinstance(urls, dict):
-            pass
-        elif isinstance(urls, str):
-            return{"name": ipset_name if not ipset_name else DEFAULT_IPSET_NAME,
-                "url": urls,
-                "parser": "default",
-                "minimumItems": DEFAULT_MINIMUM_ITEMS,
-            }
-        else:
-            raise ValueError(f"Invalid item: {urls}")
-    return normalized_urls
+# URL 定義を平坦化する。
+# 値は {"url": "..."} または [{"url": "...", "parser": "..."}, ...] のどちらでもよい。
+def flatten_urls(urls: dict) -> list[dict]:
+    flattened = []
+    for name, entry in urls.items():
+        items = entry if isinstance(entry, list) else [entry]
+        for item in items:
+            flattened.append({"name": name, **item})
+    return flattened

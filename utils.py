@@ -2,10 +2,23 @@ import json
 from os import environ
 from urllib.parse import unquote, urlparse
 from urllib.request import urlopen, Request
-from parsers import get_parser
+from boto3 import Session
+from logging import getLogger, basicConfig, INFO, ERROR
 
-DEFAULT_IPSET_NAME = environ.get("DEFAULT_IPSET_NAME", "allowedBots")
-DEFAULT_MINIMUM_ITEMS = environ.get("DEFAULT_MINIMUM_ITEMS", 1)
+basicConfig(
+    level=INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+)
+
+# ロガーを取得する
+logger = getLogger(__name__)
+
+# 環境変数を取得する
+AWS_REGION = environ.get("AWS_REGION", "ap-northeast-1")
+AWS_PROFILE = environ.get("AWS_PROFILE", "default")
+
+
+
 
 # S3 URL を (bucket, key) に分離する。
 def chop_s3url(url: str) -> tuple[str, str]:
@@ -31,8 +44,16 @@ def find_key(type: str) -> str:
 
 # JSON ファイルを読み込む
 def load_json(path: str) -> dict:
-    with open(path, "r") as f:
-        return json.load(f)
+    if path.startswith("s3://"):
+        logger.info(f"Loading JSON from S3: {path}")
+        bucket, key = chop_s3url(path)
+        client = get_aws_client("s3")
+        response = client.get_object(Bucket=bucket, Key=key)
+        return json.loads(response["Body"].read().decode("utf-8"))
+    else:
+        logger.info(f"Loading JSON from local file: {path}")
+        with open(path, "r") as f:
+            return json.load(f)
 
 def fetch_json(url: str | list[dict]) -> dict | list[dict]:
     if isinstance(url, list):
@@ -50,23 +71,19 @@ def collect_prefixes(urls: dict) -> dict:
     results = {}
     list_type = None
     for name, url in urls.items():
-        list_type = url['type']
+        source_url = url.get('url')
+        if not source_url:
+            print(f" 取得元URLが設定されていないため{name}をスキップします")
+            continue
+        list_type = url.get('type', 'ipv4')
         minium_prefix_length = url.get('minium_prefix_length', 1)
-        print(f"Fetching {name} from {url['url']}")
         topLevelKey, subLevelKey = find_key(list_type)
-        items = fetch_json(url['url'])[topLevelKey]
+        items = fetch_json(source_url)[topLevelKey]
         if len(items) < minium_prefix_length:
             print(f" 最低プレフィックス数 {minium_prefix_length} に満たないため{name}をスキップします")
             continue
-        if list_type == "hybrid":
-            ipv4_items = [item[subLevelKey[0]] for item in items if item.get('ipv4Prefix') is not None]
-            ipv6_items = [item[subLevelKey[1]] for item in items if item.get('ipv6Prefix') is not None]
-            items = {
-                "ipv4": ipv4_items,
-                "ipv6": ipv6_items
-            }
-        else:
-            items = [item.get(subLevelKey) for item in items if item.get(subLevelKey) is not None]
+        items = [item.get(subLevelKey) for item in items if item.get(subLevelKey) is not None]
+        logger.info(f"{name}: {len(items)} 個のプレフィックスを取得しました")
         results[name] = items
     return results
 
@@ -81,12 +98,10 @@ def save_json(data: dict | list[dict], path: str):
         raise e
 
 
-# URL 定義を平坦化する。
-# 値は {"url": "..."} または [{"url": "...", "parser": "..."}, ...] のどちらでもよい。
-def flatten_urls(urls: dict) -> list[dict]:
-    flattened = []
-    for name, entry in urls.items():
-        items = entry if isinstance(entry, list) else [entry]
-        for item in items:
-            flattened.append({"name": name, **item})
-    return flattened
+# AWSクライアントを取得する
+def get_aws_client(
+    service: str, region: 
+    str=AWS_REGION, 
+    profile: str = AWS_PROFILE):
+    session = Session(profile_name=profile, region_name=region)
+    return session.client(service)

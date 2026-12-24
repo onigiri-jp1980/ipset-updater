@@ -1,81 +1,119 @@
-from boto3 import Session, client
-from os import environ
-from pprint import pprint
+# IPセット操作用ヘルパークラス
+from boto3 import client, Session
+from typing import Dict, List, Any
 
-def get_client(service: str, region: str, profile:str = None):
-    return Session(profile_name=profile).client(
-        service, 
-        region_name=region)
+# WAFv2クライアントを取得
 
 
+def get_client(region: str, profile: str = None, service: str = 'wafv2') -> client:
+    if (profile is not None and profile != ''):
+        session = Session(profile_name=profile)
+        return session.client(service, region_name=region)
+    else:
+        return client(service, region_name=region)
+
+
+# IPセット操作用クラス
 class IPSet:
-    client = get_client("wafv2", "ap-northeast-1")
-
-    def __init__(self, 
-      params: dict = None,
-      name:str = None, 
-      id:str = None,
-      profile:str = None,
-      lock_token:str = None,
-      addresses:list[str] = None,
-      region:str = "ap-northeast-1",
-      scope:str = "REGIONAL"):
-        self.client = get_client("wafv2", region, profile)
-        if params is None:
-            params = {}
-        params.update({"region": region, "profile": profile})
-        self.ip_set = self.client.get_ip_set(
-            Name=name,
-            Scope=scope,
-            Id=id
-        )["IPSet"]
-
-    def __str__(self):
-        return f"IPSet(name={self.name}, id={self.id}, scope={self.scope})"
+    def __init__(self, id: str, name: str, scope: str = "REGIONAL", region: str = "ap-northeast-1", profile: str = None):
+        self.id = id
+        self.name = name
+        self.scope = scope
+        self.region = region
+        self.client = get_client(region, profile)
+        self.ip_set = self.get_ip_set()
+        self.addresses = self.ip_set.get('IPSet').get('Addresses')
+        self.lock_token = self.ip_set.get('LockToken')
 
     def get(self):
         return self.ip_set
 
-    def update_ip_set(self, ips: list[str]):
+    def get_addresses(self):
+        return self.addresses
+
+    def get_lock_token(self):
+        return self.lock_token
+
+    def get_ip_set(self):
+        return self.client.get_ip_set(
+            Scope=self.scope,
+            Id=self.id,
+            Name=self.name
+        )
+
+    # 新しいIPアドレスと現在のIPアドレスの差分を返す
+    def diff(self, new_addresses: list[str]):
+        add = []
+        delete = []
+        for address in new_addresses:
+            if address not in self.addresses:
+                add.append(address)
+        for address in self.addresses:
+            if address not in new_addresses:
+                delete.append(address)
+        return {'add': add, 'delete': delete}
+
+    # IPセットを更新する
+    def update(self, new_addresses: list[str]):
         try:
-            update = self.client.update_ip_set(Name=self.name,
-            Addresses=ips,
-                LockToken=self.lock_token)
-        except self.client.exceptions.WAFNonexistentItemException as e:
+            return self.client.update_ip_set(
+                Scope=self.scope,
+                Id=self.id,
+                Name=self.name,
+                Addresses=new_addresses,
+                LockToken=self.lock_token
+            )
+        except Exception as e:
             raise e
 
+
+# IPセットリスト操作用クラス
+# いったん指定したリージョンのIPセットを取得して保存する。
 class IPSetManager:
-    def __init__(self, region: str = "ap-northeast-1",
-      scope: str = "REGIONAL",profile: str = 'default'):
-        self.region = region
+    def __init__(self, scope: str = "REGIONAL", region: str = "ap-northeast-1"):
         self.scope = scope
-        self.profile = profile
-        self.client = get_client("wafv2", region, profile)
-        self.ip_sets = self.load()
+        self.region = region
+        self.client = get_client(region)
+        self.ip_set_list = self.get_ip_set_list()
 
-    def __str__(self):
-        ip_sets = [ip_set["Name"] for ip_set in self.ip_sets]
-        return f"IPSetManager(region={self.region}, scope={self.scope}, profile={self.profile}, ip_sets={ip_sets})"
+    # 指定したリージョンのIPセット一覧を取得して辞書として保存する。
+    # リストとして返す場合はgetメソッドを使用する。
 
-    def load(self):
+    def get_ip_set_list(self):
         ip_sets = []
-        next_marker = ''
+        NextMarker = ''
         while True:
-            params = {
-                "Scope": self.scope,
-                "Limit": 100,
-            }
-            if next_marker != '':
-                params["NextMarker"] = next_marker
+            params = {'Scope': self.scope}
+            if NextMarker:
+                params['NextMarker'] = NextMarker
             response = self.client.list_ip_sets(**params)
-            ip_sets.extend(response.get("IPSets", []))
-            next_marker = response.get("NextMarker")
-            if next_marker is None or next_marker == '':
+            ip_sets.extend(response.get('IPSets', []))
+            NextMarker = response.get('NextMarker') or ''
+            if not NextMarker:
                 break
         return ip_sets
-    def get(self, name: str,as_object: bool = False):
-        ip_set = next((ip_set for ip_set in self.ip_sets if ip_set["Name"] == name), None)
-        if as_object:
-            return IPSet(name=ip_set["Name"], 
-                id=ip_set["Id"], scope=self.scope, region=self.region)
-        return ip_set
+
+    # 保存しているIPセットを辞書かIPSetオブジェクトで返す
+    # name: IPセット名
+    # 省略時は全てのIPセット全体のリストを返す
+    # as_dict: Trueの場合は辞書、Falseの場合はIPSetオブジェクトで返す
+    # 省略時は辞書で返す
+    def get(self, name: str = False, as_dict: bool = True):
+        if name:
+            target = next(
+                (ip_set for ip_set in self.ip_set_list
+                 if ip_set.get('Name') == name), None)
+            if not as_dict:
+                target = IPSet(
+                    name=target['Name'],
+                    id=target['Id']
+                )
+            return target
+        else:
+            if not as_dict:
+                return [IPSet(
+                    name=ip_set.get('Name'),
+                    id=ip_set.get('Id')
+                ) for ip_set in self.ip_set_list]
+            else:
+                return self.ip_set_list

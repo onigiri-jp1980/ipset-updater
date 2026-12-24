@@ -12,6 +12,11 @@ def lambda_handler(event, context):
     logger.info(f"Lambda handler started")
     urls = load_json(CONFIG_FILE)
     prefixes = collect_prefixes(urls)
-
+    ip_set_manager = IPSetManager()
+    for name, prefix in prefixes.items():
+        print(name, prefix)
+        target = ip_set_manager.get(name=name,as_dict=False)
+        diff = target.diff(prefix)
+        logger.info(f"Target IPSet: {target}-> add:{diff['add']}, delete:{diff['delete']}")
 
 

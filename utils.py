@@ -20,6 +20,14 @@ def chop_s3url(url: str) -> tuple[str, str]:
 
     return parsed.netloc, key
 
+def find_key(type: str) -> str:
+    types = {
+        "ipv4": {"topLevelKey": "prefixes", "subLevelKey": "ipv4Prefix"},
+        "hybrid": {"topLevelKey": "prefixes", "subLevelKey": ["ipv4Prefix", "ipv6Prefix"]},
+        "ipv6": {"topLevelKey": "prefixes", "subLevelKey": "ipv6Prefix"},
+    }
+    return types[type]["topLevelKey"], types[type]["subLevelKey"]
+
 
 # JSON ファイルを読み込む
 def load_json(path: str) -> dict:
@@ -40,10 +48,28 @@ def fetch_json(url: str | list[dict]) -> dict | list[dict]:
 # プレフィックスを収集する
 def collect_prefixes(urls: dict) -> dict:
     results = {}
+    list_type = None
     for name, url in urls.items():
-        print(f"Fetching {name} from {url}")
-        results[name] = fetch_json(url)["prefixies"]
+        list_type = url['type']
+        minium_prefix_length = url.get('minium_prefix_length', 1)
+        print(f"Fetching {name} from {url['url']}")
+        topLevelKey, subLevelKey = find_key(list_type)
+        items = fetch_json(url['url'])[topLevelKey]
+        if len(items) < minium_prefix_length:
+            print(f" 最低プレフィックス数 {minium_prefix_length} に満たないため{name}をスキップします")
+            continue
+        if list_type == "hybrid":
+            ipv4_items = [item[subLevelKey[0]] for item in items if item.get('ipv4Prefix') is not None]
+            ipv6_items = [item[subLevelKey[1]] for item in items if item.get('ipv6Prefix') is not None]
+            items = {
+                "ipv4": ipv4_items,
+                "ipv6": ipv6_items
+            }
+        else:
+            items = [item.get(subLevelKey) for item in items if item.get(subLevelKey) is not None]
+        results[name] = items
     return results
+
 
 # JSON ファイルを保存する
 def save_json(data: dict | list[dict], path: str):
@@ -53,6 +79,7 @@ def save_json(data: dict | list[dict], path: str):
     except Exception as e:
         print(f"Error saving JSON to {path}: {e}")
         raise e
+
 
 # URL 定義を平坦化する。
 # 値は {"url": "..."} または [{"url": "...", "parser": "..."}, ...] のどちらでもよい。

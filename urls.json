@@ -1,11 +1,46 @@
 {
-    "perplexityBot":{ "url": "https://www.perplexity.ai/perplexitybot.json"},
-    "perplexityUser": { "url": "https://www.perplexity.ai/perplexity-user.json"},
-    "appleBot": { "url": "https://search.developer.apple.com/applebot.json"},
-    "duckAssistBot": { "url": "https://duckduckgo.com/duckassistbot.json"},
-    "duckDuckBot": { "url": "https://duckduckgo.com/duckduckbot.json"},
-    "claudeBot": { "url": "https://claude.com/crawling/bots.json"},
-    "ahrefsBot": [
-        {"url": "https://api.ahrefs.com/v3/public/crawler-ip-ranges"},
-        {"url": "https://api.ahrefs.com/v3/public/crawler-ips","parser": "ahrefs"}]
+    "appleBot": { 
+        "url": "https://search.developer.apple.com/applebot.json",
+        "type": "ipv4",
+        "minium_prefix_length": 24
+    },
+    "duckAssistBot": { 
+        "url": "https://duckduckgo.com/duckassistbot.json",
+        "type": "ipv4", 
+        "minium_prefix_length": 480},
+    "duckDuckBot": { 
+        "url": "https://duckduckgo.com/duckduckbot.json",
+        "type": "ipv4", 
+        "minium_prefix_length": 480},
+    "googleSpecialCrawlers-ipv4": { 
+        "url": "https://developers.google.com/static/crawling/ipranges/special-crawlers.json",
+        "type": "ipv4", 
+        "minium_prefix_length": 136},
+    "googleSpecialCrawlers-ipv6": { 
+        "url": "https://developers.google.com/static/crawling/ipranges/special-crawlers.json",
+        "type": "ipv6", 
+        "minium_prefix_length": 136},
+    "googleCommonCrawlers-ipv4": { 
+        "url": "https://developers.google.com/static/crawling/ipranges/common-crawlers.json",
+        "type": "ipv4", 
+        "minium_prefix_length": 170},
+    "googleCommonCrawlers-ipv6": { 
+        "url": "https://developers.google.com/static/crawling/ipranges/common-crawlers.json",
+        "type": "ipv6", 
+        "minium_prefix_length": 147},
+    "anthropicCrawlers": { 
+        "url": "https://claude.com/crawling/bots.json",
+        "type": "ipv4",
+        "minium_prefix_length": 15},
+    "ahrefsBot": {
+        "url": "https://api.ahrefs.com/v3/public/crawler-ip-ranges",
+        "type": "ipv4",
+        "minium_prefix_length": 81},
+    "perplexityBot": { 
+        "url": "https://www.perplexity.ai/perplexitybot.json",
+        "type": "ipv4",
+        "minium_prefix_length": 15},
+    "perplexityUser": {
+        "url": "https://www.perplexity.ai/perplexity-user.json",
+        "type": "ipv4","minium_prefix_length": 10}
 }

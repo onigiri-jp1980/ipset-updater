@@ -82,20 +82,17 @@ def collect_prefixes(urls: dict) -> dict:
         if len(items) < minium_prefix_length:
             print(f" 最低プレフィックス数 {minium_prefix_length} に満たないため{name}をスキップします")
             continue
-        items = [item.get(subLevelKey) for item in items if item.get(subLevelKey) is not None]
+        if list_type == 'hybrid':
+            items_ipv4 = [item.get(subLevelKey[0]) 
+                for item in items if item.get(subLevelKey[0]) is not None]
+            items_ipv6 = [item.get(subLevelKey[1])
+                for item in items if item.get(subLevelKey[1]) is not None]
+            items = items_ipv4 + items_ipv6
+        else:
+            items = [item.get(subLevelKey) for item in items if item.get(subLevelKey) is not None]
         logger.info(f"{name}: {len(items)} 個のプレフィックスを取得しました")
         results[name] = items
     return results
-
-
-# JSON ファイルを保存する
-def save_json(data: dict | list[dict], path: str):
-    try:
-        with open(path, "w") as f:
-            json.dump(data, f, indent=2)
-    except Exception as e:
-        print(f"Error saving JSON to {path}: {e}")
-        raise e
 
 
 # AWSクライアントを取得する

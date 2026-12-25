@@ -1,8 +1,15 @@
 # IPセット操作用ヘルパークラス
+from ipaddress import ip_network
 from boto3 import client, Session
 from typing import Dict, List, Any
-
+from utils import logger
 # WAFv2クライアントを取得
+
+
+def normalize_cidr(address: str) -> str:
+    """CIDRを比較用の正規形に揃える。AWS WAFはIPv6を展開表記で返す。"""
+    return str(ip_network(address, strict=False))
+
 
 
 def get_client(region: str, profile: str = None, service: str = 'wafv2') -> client:
@@ -22,14 +29,18 @@ class IPSet:
         self.region = region
         self.client = get_client(region, profile)
         self.ip_set = self.get_ip_set()
-        self.addresses = self.ip_set.get('IPSet').get('Addresses')
+        self.addresses = self.get_addresses()
         self.lock_token = self.ip_set.get('LockToken')
 
     def get(self):
         return self.ip_set
 
     def get_addresses(self):
-        return self.addresses
+        return self.client.get_ip_set(
+            Scope=self.scope,
+            Id=self.id,
+            Name=self.name
+        ).get('IPSet').get('Addresses')
 
     def get_lock_token(self):
         return self.lock_token
@@ -43,26 +54,24 @@ class IPSet:
 
     # 新しいIPアドレスと現在のIPアドレスの差分を返す
     def diff(self, new_addresses: list[str]):
-        add = []
-        delete = []
-        for address in new_addresses:
-            if address not in self.addresses:
-                add.append(address)
-        for address in self.addresses:
-            if address not in new_addresses:
-                delete.append(address)
+        current = {normalize_cidr(address): address for address in self.addresses}
+        incoming = {normalize_cidr(address): address for address in new_addresses}
+        add = [incoming[key] for key in incoming if key not in current]
+        delete = [current[key] for key in current if key not in incoming]
         return {'add': add, 'delete': delete}
-
     # IPセットを更新する
-    def update(self, new_addresses: list[str]):
+    def update(self, new_addresses: list[str], dry_run: bool = False):
+        params = {
+            'Scope': self.scope,
+            'Id': self.id,
+            'Name': self.name,
+            'Addresses': new_addresses,
+            'LockToken': self.lock_token
+        }
+        if dry_run:
+            params['DryRun'] = True
         try:
-            return self.client.update_ip_set(
-                Scope=self.scope,
-                Id=self.id,
-                Name=self.name,
-                Addresses=new_addresses,
-                LockToken=self.lock_token
-            )
+            return self.client.update_ip_set(**params)
         except Exception as e:
             raise e
 
